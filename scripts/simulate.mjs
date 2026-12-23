@@ -101,22 +101,33 @@ async function main() {
       actors.riders.map(async (r) => {
         const { offers } = await req(`/api/riders/${r.id}/offers`, {}, r.token);
         for (const o of offers) {
+          let accepted = false;
           try {
             await req(`/api/riders/${r.id}/offers/${o.offer_id}/accept`, { method: 'POST' }, r.token);
-            if (assignedOrders.has(o.order_id)) doubleAssignments++;
-            assignedOrders.add(o.order_id);
-
-            const nextLoad = (riderActiveCount.get(r.id) || 0) + 1;
-            if (nextLoad > RIDER_CAPACITY) capacityViolations++;
-            riderActiveCount.set(r.id, nextLoad);
-
-            // Simulate quick pickup & delivery so rider capacity is freed for remaining orders
-            await req(`/api/orders/${o.order_id}/status`, { method: 'POST', body: JSON.stringify({ status: 'PICKED_UP' }) }, r.token);
-            await req(`/api/orders/${o.order_id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DELIVERED' }) }, r.token);
-            riderActiveCount.set(r.id, Math.max(0, (riderActiveCount.get(r.id) || 1) - 1));
-            deliveredCount++;
+            accepted = true;
           } catch {
             // expected if capacity full or offer expired
+          }
+          if (!accepted) continue;
+
+          if (assignedOrders.has(o.order_id)) doubleAssignments++;
+          assignedOrders.add(o.order_id);
+
+          const nextLoad = (riderActiveCount.get(r.id) || 0) + 1;
+          if (nextLoad > RIDER_CAPACITY) capacityViolations++;
+          riderActiveCount.set(r.id, nextLoad);
+
+          // Simulate pickup & delivery (with 1 retry on transient network error)
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              await req(`/api/orders/${o.order_id}/status`, { method: 'POST', body: JSON.stringify({ status: 'PICKED_UP' }) }, r.token);
+              await req(`/api/orders/${o.order_id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DELIVERED' }) }, r.token);
+              riderActiveCount.set(r.id, Math.max(0, (riderActiveCount.get(r.id) || 1) - 1));
+              deliveredCount++;
+              break;
+            } catch {
+              await new Promise((res) => setTimeout(res, 200));
+            }
           }
         }
       })
