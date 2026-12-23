@@ -21,7 +21,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system design, PostgreSQL 
    npm install
    npm run dev
    ```
-5. Run the 100-rider / 200-order simulator:
+5. Run the 100-rider / 300-order simulator:
    ```bash
    node scripts/simulate.mjs
    ```
@@ -35,7 +35,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system design, PostgreSQL 
 - [x] **M6**: Signed Payment Webhook (`X-Signature` HMAC-SHA256 with `whsec_aiopen_r2_test`), replay window check & idempotent event table
 - [x] **M7**: Grounded AI Support (`POST /api/support/ask`) using Gemini function calling + Ops delay classification
 - [x] **Bonus**: 2-Order Route Batching, Surge-Aware Multiplier, Redis Rate Limiting
-- [x] **G1 & G2**: JUnit 5 + Testcontainers concurrency race test & 100-rider / 200-order Node simulator
+- [x] **G1 & G2**: JUnit 5 + Testcontainers concurrency race test & 100-rider / 300-order Node simulator
 - [x] **Frontend**: Customer, Restaurant, Rider & Admin dashboards with live Leaflet map & 1-click Demo Actor bootstrap
 
 ## Test Logins / Demo Actors & Evaluation Access
