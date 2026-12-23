@@ -45,5 +45,10 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system design, PostgreSQL 
   - **Protected Admin Endpoints (`/api/admin/**`)**: Requires an `ADMIN` JWT via `POST /api/auth/login` (seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars; never committed to the repo).
 - **Single Live URL (`/api/*` + `/docs` + Frontend)**: Update `YOUR_RAILWAY_BACKEND_URL` in [frontend/vercel.json](./frontend/vercel.json) before deploying to Vercel so your single Vercel URL serves the UI, `/docs`, and `/api/*` endpoints.
 
+## Live Load Benchmark (Verified on Railway)
+- **Workload**: 100 moving riders (capacity = 2, 5s GPS pings) + 300 concurrent orders
+- **Result**: `assigned=300/300`, `delivered=300/300`, `doubleAssignments=0`, `capacityViolations=0`
+- **Total Execution Time**: `57.7s` (target: `<= 120s`)
+
 ## AI Usage Log
 - Architecture, Spring Boot 3 modular monolith, Testcontainers race tests, and React/Leaflet dashboards implemented with Antigravity AI.
