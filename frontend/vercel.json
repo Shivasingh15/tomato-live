@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "https://YOUR_RAILWAY_BACKEND_URL/api/$1" },
+    { "source": "/docs", "destination": "https://YOUR_RAILWAY_BACKEND_URL/docs" },
+    { "source": "/docs/(.*)", "destination": "https://YOUR_RAILWAY_BACKEND_URL/docs/$1" },
+    { "source": "/swagger-ui/(.*)", "destination": "https://YOUR_RAILWAY_BACKEND_URL/swagger-ui/$1" },
+    { "source": "/v3/api-docs(.*)", "destination": "https://YOUR_RAILWAY_BACKEND_URL/v3/api-docs$1" }
+  ]
+}
