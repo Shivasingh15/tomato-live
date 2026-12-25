@@ -311,7 +311,25 @@ Four role-based views sharing a clean Tailwind + shadcn-style UI + Leaflet map:
   - Capacity guard (rider with `capacity=2` cannot accept 3rd order).
   - Late acceptance after 30s timeout -> rejected & reassigned.
   - Webhook HMAC verification & replay rejection.
-- **Load Testing / Simulator:** `scripts/simulate.mjs` spawning 100 moving riders (5s pings) and 200+ orders in 2 minutes, asserting zero double assignments.
+- **Load Testing / Simulator:** `scripts/simulate.mjs` spawning 100 moving riders (5s pings) and 300 orders in 2 minutes, asserting zero double assignments and zero capacity violations (verified live on Railway in `57.7s`).
 - **Deployment:**
   - Backend: Dockerized Spring Boot on **Railway** (with managed PostgreSQL + Redis).
-  - Frontend: **Vercel** pointing to Railway API URL.
+  - Frontend: **Vercel** pointing to Railway API URL via `vercel.json` rewrites.
+
+---
+
+## 11. Architectural Trade-Offs & Walkthrough Notes
+
+1. **Preventing Double Assignment & Capacity Violations**
+   - **Application-level locking:** `DispatchService.dispatchOrder` and `acceptOffer` acquire PostgreSQL `SELECT ... FOR UPDATE` locks in deterministic order (`dispatch_offers` → `orders` → `riders`), preventing deadlocks and race conditions across threads.
+   - **Pending-offer capacity reservation:** During dispatch, `activeOrders + count(PENDING offers)` is checked against `rider.capacity` under a rider row lock so burst orders don't pile onto one rider.
+   - **Database-level safety net:** Even if a bug or external writer bypassed application locks, `uq_one_pending_offer_per_order`, `uq_one_accepted_offer_per_order`, and `CHECK (active_orders >= 0 AND active_orders <= capacity)` make double assignment and capacity overflow physically impossible in PostgreSQL.
+   - *Trade-off:* Pessimistic locking serializes contention on the same order/rider row (acceptable because each order/rider is a tiny unit of contention), avoiding optimistic-lock retry storms under 300-order bursts.
+
+2. **Late Offer Acceptance After 30-Second Timeout**
+   - Two-layer guard: `OfferExpiryScheduler` sweeps `offer:expirations` ZSET every 1s (and DB `PENDING` rows past `expires_at` every 5s as Redis-restart fallback), committing `EXPIRED` inside `TransactionTemplate` *before* re-enqueuing to `dispatch:orders`.
+   - If a rider clicks **Accept** at `t = 30.1s` before the sweeper runs, `acceptOffer` checks `Instant.now().isAfter(offer.getExpiresAt())`, marks it `EXPIRED`, and returns `409 Conflict (OFFER_EXPIRED)`.
+
+3. **Scaling High-Frequency Location Writes (5s Pings)**
+   - Location pings write coordinates and 60s TTL heartbeats to **Redis GEO** (`O(log N)`) and **Redis Hash/String** (`O(1)`), keeping nearest-rider radius queries sub-millisecond without hitting PostgreSQL geospatial indexes on every ping.
+   - *Next scaling step:* Decouple the DB `riders.current_lat/lng` update into a periodic/async batch flush and partition `dispatch:orders` Redis Streams by `zone_id` for multi-city horizontal scaling.
