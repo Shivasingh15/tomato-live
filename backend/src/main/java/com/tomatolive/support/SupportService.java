@@ -10,6 +10,8 @@ import com.tomatolive.order.*;
 import com.tomatolive.rider.RiderEntity;
 import com.tomatolive.rider.RiderRepository;
 import com.tomatolive.tracking.TrackingPublisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,8 @@ import java.util.*;
 
 @Service
 public class SupportService {
+
+    private static final Logger log = LoggerFactory.getLogger(SupportService.class);
 
     private final OrderRepository orderRepository;
     private final OrderService orderService;
@@ -54,8 +58,8 @@ public class SupportService {
         this.riderRepository = riderRepository;
         this.trackingPublisher = trackingPublisher;
         this.objectMapper = objectMapper;
-        this.geminiApiKey = geminiApiKey;
-        this.geminiModel = geminiModel;
+        this.geminiApiKey = geminiApiKey != null ? geminiApiKey.trim() : "";
+        this.geminiModel = geminiModel != null ? geminiModel.trim() : "gemini-2.5-flash";
     }
 
     public Map<String, Object> ask(UUID orderId, String question, JwtPrincipal actor) {
@@ -196,7 +200,8 @@ public class SupportService {
 
             Map<String, Object> body = Map.of(
                     "contents", contents,
-                    "tools", List.of(Map.of("functionDeclarations", functionDeclarations))
+                    "tools", List.of(Map.of("functionDeclarations", functionDeclarations)),
+                    "toolConfig", Map.of("functionCallingConfig", Map.of("mode", "ANY"))
             );
 
             JsonNode firstResp = postGemini(url, body);
@@ -205,9 +210,9 @@ public class SupportService {
             List<Map<String, Object>> toolResponses = new ArrayList<>();
 
             for (JsonNode part : parts) {
+                modelParts.add(objectMapper.convertValue(part, Map.class));
                 if (part.has("functionCall")) {
                     String fnName = part.get("functionCall").get("name").asText();
-                    modelParts.add(objectMapper.convertValue(part, Map.class));
                     Map<String, Object> result = switch (fnName) {
                         case "get_order_snapshot" -> toolGetOrderSnapshot(order);
                         case "get_rider_live_location" -> toolGetRiderLiveLocation(order);
@@ -219,16 +224,27 @@ public class SupportService {
             }
 
             if (toolResponses.isEmpty()) {
-                // Reject ungrounded Gemini responses that did not invoke any database/location tool
+                log.warn("Gemini did not invoke any tool for order {}; falling back", order.getId());
                 return null;
             }
 
             contents.add(Map.of("role", "model", "parts", modelParts));
             contents.add(Map.of("role", "user", "parts", toolResponses));
 
-            JsonNode secondResp = postGemini(url, Map.of("contents", contents));
-            return secondResp.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText(null);
+            Map<String, Object> secondBody = Map.of(
+                    "contents", contents,
+                    "tools", List.of(Map.of("functionDeclarations", functionDeclarations))
+            );
+            JsonNode secondResp = postGemini(url, secondBody);
+            JsonNode secondParts = secondResp.path("candidates").path(0).path("content").path("parts");
+            for (JsonNode p : secondParts) {
+                if (p.has("text") && !p.path("thought").asBoolean(false)) {
+                    return p.get("text").asText();
+                }
+            }
+            return null;
         } catch (Exception e) {
+            log.warn("Gemini function calling failed ({}), using deterministic fallback", e.getMessage());
             return null;
         }
     }
@@ -243,6 +259,7 @@ public class SupportService {
                 .build();
         HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() >= 400) {
+            log.warn("Gemini HTTP {} response: {}", resp.statusCode(), resp.body());
             throw new IllegalStateException("Gemini API error: " + resp.statusCode());
         }
         return objectMapper.readTree(resp.body());
